@@ -1,0 +1,62 @@
+name: Natural OpenClaw ID gesture sampling
+on:
+  push:
+    branches: [diag-id-menu-natural-bfa50f]
+permissions:
+  contents: read
+jobs:
+  replay:
+    name: Incident shard 5 of 9 (runner ${{ matrix.lane }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: true
+      max-parallel: 6
+      matrix:
+        lane: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    env:
+      CEREMONY_REPETITIONS: '16'
+      CEREMONY_LANE: ${{ matrix.lane }}
+      OPENCLAW_VITEST_MAX_WORKERS: '4'
+      OPENCLAW_UI_E2E_SKIP_REAL_GATEWAY: '1'
+      OPENCLAW_UI_E2E_SKIP_PRODUCTION_ARTIFACT: '1'
+      VITEST_SHARD_INDEX: '5'
+      VITEST_SHARD_COUNT: '9'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify unchanged failing-main test
+        run: test "$(git hash-object ui/src/e2e/openclaw-id-menu.e2e.test.ts)" = 92c43efc1b9a0dfa1f3ace0979bf19b396b57086
+      - uses: ./.github/actions/setup-node-env
+        with:
+          node-version: '24.22.1'
+          install-bun: 'false'
+          cache-mode: restore
+          restore-test-caches: 'true'
+      - uses: ./.github/actions/setup-playwright-chromium
+        with:
+          cache-mode: restore
+      - name: Exercise original shard and unmodified target repetitions
+        run: |
+          export OPENCLAW_UI_E2E_WEBKIT_FILES="$(cat .github/ceremony-natural/webkit.txt)"
+          export OPENCLAW_VITEST_INCLUDE_FILE="$PWD/.github/ceremony-natural/inventory.json"
+          export OPENCLAW_UI_E2E_DIAGNOSTIC_DIR="$RUNNER_TEMP/original-diagnostics"
+          mkdir -p "$RUNNER_TEMP/natural-evidence"
+          export CEREMONY_RECEIPTS="$RUNNER_TEMP/natural-evidence/flows.jsonl"
+          rc=0
+          node scripts/run-vitest.mjs run --config test/vitest/vitest.ui-e2e.config.ts --configLoader runner --maxWorkers 4 --shard 5/9 --reporter=verbose --testNamePattern='^(?!.*Natural replay [0-9]+.*uses one accessible sign-in button)' >"$RUNNER_TEMP/shard.log" 2>&1 || rc=$?
+          echo "$rc" > "$RUNNER_TEMP/shard.rc"
+      - name: Classify target outcomes separately from unrelated shard tests
+        if: always()
+        run: python3 .github/ceremony-natural/classify.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: natural-id-${{ github.run_attempt }}-${{ matrix.lane }}
+          path: ${{ runner.temp }}/natural-evidence/
+          retention-days: 2
+          if-no-files-found: error
+      - name: Stop on the first target failure or incomplete instrumentation
+        if: always()
+        run: jq -e '.verdict=="pass"' "$RUNNER_TEMP/natural-evidence/summary.json" >/dev/null

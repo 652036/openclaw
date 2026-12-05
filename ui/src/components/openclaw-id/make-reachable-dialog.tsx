@@ -236,6 +236,7 @@ export function showMakeReachableDialog(params: {
       // A plain flag, so a second click in the same tick sees the first one.
       let prepareRunning = false;
       const prepare = async () => {
+        Reflect.get(window, "__idMenuTraceMark")?.("handler-entry", prepareRunning, modal.settled);
         if (prepareRunning || modal.settled) {
           return;
         }
@@ -243,6 +244,7 @@ export function showMakeReachableDialog(params: {
         setPreparing(true);
         setNameError(null);
         try {
+          Reflect.get(window, "__idMenuTraceMark")?.("before-prepare-request");
           const preparation = await params.client.request<OpenClawIdLinkPreparation>(
             "openclawId.authority",
             { action: "prepare", ...nameRequest() },

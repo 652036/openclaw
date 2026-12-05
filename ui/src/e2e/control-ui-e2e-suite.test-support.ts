@@ -1,4 +1,5 @@
-import { writeSync } from "node:fs";
+import { appendFileSync, writeSync } from "node:fs";
+import { join } from "node:path";
 import { asNullableRecord } from "@openclaw/normalization-core/record-coerce";
 import {
   chromium,
@@ -290,6 +291,12 @@ export function createControlUiE2eSuite(options: ControlUiE2eSuiteOptions): Cont
   const scenarios = new Set<Promise<unknown>>();
   const resourceLifetime = new AbortController();
   let activeTest: ControlUiE2eScenarioContext | undefined;
+  const naturalSuite =
+    options.name === "OpenClaw ID account menu" && Boolean(process.env.CEREMONY_RECEIPTS);
+  let tracedTest = false,
+    sample = 0,
+    flow = 0,
+    found = false;
   let activeScenario: ControlUiE2eScenarioOwner | undefined;
   let unsafeCleanup: { error: unknown; retainedState: () => string | undefined } | undefined;
   let browser: Browser | undefined;
@@ -591,6 +598,15 @@ export function createControlUiE2eSuite(options: ControlUiE2eSuiteOptions): Cont
         beforeEach((context) => {
           assertControlUiForkActive();
           activeTest = context;
+          tracedTest =
+            naturalSuite &&
+            context.task.name ===
+              "keeps remote-access completion compact and actions reachable after the real ceremony";
+          if (tracedTest) {
+            if (found) context.skip();
+            ++sample;
+            flow = 0;
+          }
           artifactDir = undefined;
         });
         beforeAll(() => {
@@ -692,6 +708,9 @@ export function createControlUiE2eSuite(options: ControlUiE2eSuiteOptions): Cont
           }, 0);
         }
         defineTests();
+        if (naturalSuite)
+          for (let n = 2; n <= Number(process.env.CEREMONY_REPETITIONS); n++)
+            describe("Natural replay " + n, defineTests);
       });
     },
     async withPage(contextOptions, run, cleanup) {
@@ -712,10 +731,46 @@ export function createControlUiE2eSuite(options: ControlUiE2eSuiteOptions): Cont
             // A CDP session attached after a test's own session clears that session's
             // emulation overrides (such as safe-area insets) on the next navigation.
             await installControlUiE2eRendererStallProbe(page);
+            const currentFlow = tracedTest ? ++flow : 0;
+            if (currentFlow)
+              await page.addInitScript({
+                path: join(process.cwd(), ".github/ceremony-natural/observe.js"),
+              });
+            async function record(error?: unknown) {
+              if (!currentFlow) return;
+              const trace = await page
+                .evaluate(() => Reflect.get(window, "__idMenuReadTrace")?.())
+                .catch(() => null);
+              const known =
+                error instanceof Error &&
+                error.name === "TimeoutError" &&
+                error.message.includes("new-password");
+              if (error !== undefined) found = true;
+              const location =
+                error instanceof Error
+                  ? error.stack
+                      ?.match(/openclaw-id-menu[.]e2e[.]test[.]ts:([0-9]+):([0-9]+)/)
+                      ?.slice(1)
+                  : undefined;
+              appendFileSync(
+                process.env.CEREMONY_RECEIPTS!,
+                JSON.stringify({
+                  sample,
+                  flow: currentFlow,
+                  passed: error === undefined,
+                  passwordTimeout: known,
+                  location,
+                  trace,
+                }) + "\n",
+              );
+            }
             try {
               const finishCallback = beginUiE2ePhase("test-callback");
-              return await runQaGatewayFixture(() => run(pageFixture), finishCallback);
+              const value = await runQaGatewayFixture(() => run(pageFixture), finishCallback);
+              await record();
+              return value;
             } catch (error) {
+              await record(error);
               await captureContextFailure(context, error, page);
               throw error;
             }
