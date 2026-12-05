@@ -1,0 +1,68 @@
+name: Watchdog settled-event diagnostic
+on:
+  push:
+    branches: [diag/watchdog-settled-587f92]
+permissions:
+  contents: read
+jobs:
+  replay:
+    name: checks-node-compact-large-19 replay ${{ matrix.trial }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: true
+      max-parallel: 2
+      matrix:
+        trial: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-node-env
+        with:
+          semantic-checks: "true"
+          node-version: "24.22.1"
+          install-bun: "false"
+          dependency-cache: "false"
+          cache-mode: restore
+          vitest-fs-cache: "true"
+          node-compile-cache: "true"
+      - uses: ./.github/actions/setup-test-bun
+        with:
+          cache-mode: restore
+      - name: Build Node test runtime
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+          OPENCLAW_BUILD_PRIVATE_QA: "0"
+          VITEST: "1"
+        run: pnpm build qaRuntime
+      - name: Run original shard and verify the watchdog case ran
+        env:
+          NODE_OPTIONS: --max-old-space-size=8192
+          OPENCLAW_NODE_TEST_GROUPS_GZIP_BASE64: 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
+          OPENCLAW_CI_TEST_RUNTIME_POLICY: bun-all
+          OPENCLAW_NODE_TEST_PLAN_CONCURRENCY: "1"
+          OPENCLAW_VITEST_MAX_WORKERS: "3"
+          OPENCLAW_VITEST_NO_OUTPUT_TIMEOUT_MS: "300000"
+          CHECKOUT_BASE_SHA: 9bc47eafb6478c4a56867cf077883e6bdede1969
+          FROZEN_TARGET: "false"
+          RUNNER_ENVIRONMENT: github-hosted
+          WATCHDOG_SETTLED_DIAGNOSTIC: "1"
+        run: |
+          set -eu -o pipefail
+          git rev-parse HEAD
+          bun --revision
+          rc=0
+          node --import tsx scripts/ci-run-node-test-shard.mts 2>&1 | tee "$RUNNER_TEMP/shard.log" || rc=$?
+          python3 - "$RUNNER_TEMP/shard.log" <<'PY'
+          import re, sys
+          from pathlib import Path
+          s = re.sub(r"\x1b\[[0-9;]*[mK]", "", Path(sys.argv[1]).read_text(errors="replace"))
+          case = [line for line in s.splitlines() if "registered chat.send counts a short process pause against the quiet budget" in line and "server.cli-watchdog.test.ts" in line]
+          if any("WATCHDOG_SETTLED_DELETE" in line for line in s.splitlines()) and any("×" in line or "FAIL" in line for line in case):
+              print("WATCHDOG_TRIAL matching-refusal"); sys.exit(1)
+          if not any("✓" in line for line in case):
+              print("WATCHDOG_TRIAL missing-or-other-failure"); sys.exit(2)
+          print("WATCHDOG_TRIAL target-passed")
+          PY
+          exit "$rc"

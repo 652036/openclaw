@@ -145,6 +145,42 @@ export function enqueueSessionEventForHost(
   const toolsAllow = intersectSessionEventToolsAllow(jobTools, producerTools);
   const assertOwnerCurrent = () => {
     if (settlement === "finished") {
+      if (
+        process.env.WATCHDOG_SETTLED_DIAGNOSTIC === "1" &&
+        sessionKey.startsWith("agent:main:freeze-")
+      ) {
+        const limit = Error.stackTraceLimit;
+        try {
+          Error.stackTraceLimit = 60;
+          const error = new Error("Session event occurrence is settled");
+          const stack = error.stack;
+          console.error(
+            "WATCHDOG_SETTLED_GUARD",
+            JSON.stringify({
+              sessionKey,
+              occurrenceId,
+              source: options.source,
+              settlement,
+              accepted,
+              started,
+              admissionStarted,
+              deferred,
+              adopted,
+              abandoned,
+              aborted: signal.aborted,
+              hasOperation: Boolean(operation),
+              operationAborted: operation?.abortSignal.aborted,
+              operationResult: operation?.result?.kind,
+              hasGenerationLease: Boolean(generationLease),
+              caller: stack?.split("\n")[2]?.trim(),
+              stack,
+            }),
+          );
+          throw error;
+        } finally {
+          Error.stackTraceLimit = limit;
+        }
+      }
       throw new Error("Session event occurrence is settled");
     }
     signal.throwIfAborted();

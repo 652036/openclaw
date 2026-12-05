@@ -428,6 +428,20 @@ async function deleteGatewaySessionInScope(
             ),
           });
         } catch (error) {
+          if (
+            process.env.WATCHDOG_SETTLED_DIAGNOSTIC === "1" &&
+            key.startsWith("agent:main:freeze-") &&
+            formatErrorMessage(error).includes("Session event occurrence is settled")
+          ) {
+            console.error(
+              "WATCHDOG_SETTLED_DELETE",
+              JSON.stringify({
+                sessionKey: key,
+                phase: "prepareSessionLifecycleDrain",
+                stack: error instanceof Error ? error.stack : undefined,
+              }),
+            );
+          }
           assertCurrent();
           if (error instanceof SessionDeletionError) {
             throw error;
